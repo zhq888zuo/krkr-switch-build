@@ -29,7 +29,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl build-essential cmake ninja-build pkg-config python3 patch xz-utils file git rsync
-          required=(devkitA64 libnx switch-tools switch-sdl2 switch-libpng switch-libwebp switch-libvorbis switch-libogg)
+          required=(devkitA64 libnx switch-tools switch-sdl2 switch-libpng switch-libwebp switch-libvorbis switch-libogg switch-bzip2 switch-dav1d)
           missing=()
           for pkg in "${required[@]}"; do
             if ! dkp-pacman -Q "$pkg"; then
@@ -67,7 +67,6 @@ jobs:
           entry = b'list(APPEND KRKRSDL2COMMON_SRC external/krkrz/base/Hxv4Crypto.cpp)'
           if lines[188].strip() != entry:
               raise SystemExit('第 189 行与预期不符，停止修改')
-          del lines[188]
           root = path.parent
           native = Path('../emote-native/replacement/emoteplayer')
           for ext in ('h', 'cpp'):
@@ -86,6 +85,26 @@ jobs:
           anchor = '# KRKR-ns patch: pkg_check_modules'
           if cmake.count('\nsrc/plugins/emoteplayer\n') != 1:
               raise SystemExit('旧播放器包含路径与预期不符')
+          cmake = cmake.replace(
+              'external/tinyxml2/tinyxml2.cpp\n',
+              'external/tinyxml2/tinyxml2.cpp\n'
+              'external/krkrz/base/DataPack.cpp\n'
+              'external/krkrz/base/DataPackCrypt.cpp\n'
+              'external/krkrz/base/DataPackImage.cpp\n'
+              'external/krkrz/base/DataPackThumb.cpp\n',
+              1)
+          cmake = cmake.replace(
+              'src/plugins/ncbind/ncbind.cpp\n',
+              'src/plugins/ncbind/ncbind.cpp\n'
+              'src/plugins/waveeffects/WaveEffect.cpp\n'
+              'src/plugins/waveeffects/WaveBasicEffects.cpp\n'
+              'src/plugins/waveeffects/WaveTypicalDsp.cpp\n'
+              'src/plugins/wumultitrack/WuMultiTrack.cpp\n',
+              1)
+          cmake = cmake.replace(
+              '\tavformat\n\tavcodec\n\tavutil\n\tswscale\n\tswresample\n',
+              '\tavformat\n\tavcodec\n\tavutil\n\tswscale\n\tswresample\n\tbz2\n\tdav1d\n',
+              1)
           cmake = cmake.replace('\nsrc/plugins/emoteplayer\n', '\n../emote-native/replacement/emoteplayer/include\n../emote-native/replacement/emoteplayer/src\n')
           pos = cmake.index(anchor)
           cmake = cmake[:pos] + '''file(GLOB_RECURSE KRKRNS_NATIVE_EMOTE_SRC CONFIGURE_DEPENDS
