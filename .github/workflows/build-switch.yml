@@ -60,6 +60,16 @@ jobs:
           test -s engine/krkrsdl2/CMakeLists.txt
           rsync -a batch/krkrsdl2/ engine/krkrsdl2/
           cmp batch/krkrsdl2/CMakeLists.txt engine/krkrsdl2/CMakeLists.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('engine/krkrsdl2/CMakeLists.txt')
+          lines = path.read_bytes().splitlines(keepends=True)
+          entry = b'list(APPEND KRKRSDL2COMMON_SRC external/krkrz/base/Hxv4Crypto.cpp)'
+          if lines[188].strip() != entry:
+              raise SystemExit('第 189 行与预期不符，停止修改')
+          del lines[188]
+          path.write_bytes(b''.join(lines))
+          PY
           echo "K2WS=$PWD/krkr-build" >> "$GITHUB_ENV"
           echo "KRKRNS_DIR=$PWD/krkr-build" >> "$GITHUB_ENV"
 
