@@ -1,0 +1,78 @@
+name: Build KRKR Switch
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-switch.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container: devkitpro/devkita64:latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DEVKITA64: /opt/devkitpro/devkitA64
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      BATCH_REV: ddeb8bcffc123dc9816c10028f6a0f6b73d2f995
+      ENGINE_REV: d4fd1aced2bd8160660491f25b2c1f9330430676
+    steps:
+      - name: 安装构建工具和 Switch 依赖
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl build-essential cmake ninja-build pkg-config python3 patch xz-utils file git rsync
+          dkp-pacman -Syu --noconfirm --needed switch-dev switch-sdl2 switch-libpng switch-libwebp switch-libvorbis switch-libogg
+          dkp-pacman -Q
+          test -s "$DEVKITPRO/cmake/Switch.cmake"
+
+      - name: 下载固定版本并叠加批量版源码
+        run: |
+          set -euo pipefail
+          mkdir batch engine
+          curl -fsSL --retry 3 "https://codeload.github.com/postskt/krkr-switch-batch/tar.gz/$BATCH_REV" | tar xz --strip-components=1 -C batch
+          curl -fsSL --retry 3 "https://codeload.github.com/DrFlyingPig/krkr-ns/tar.gz/$ENGINE_REV" | tar xz --strip-components=1 -C engine
+          test -s engine/tools/build_ffmpeg_switch.sh
+          test -s engine/krkrsdl2/CMakeLists.txt
+          rsync -a batch/krkrsdl2/ engine/krkrsdl2/
+          cmp batch/krkrsdl2/CMakeLists.txt engine/krkrsdl2/CMakeLists.txt
+          echo "K2WS=$PWD/krkr-build" >> "$GITHUB_ENV"
+          echo "KRKRNS_DIR=$PWD/krkr-build" >> "$GITHUB_ENV"
+
+      - name: 校验并交叉编译 FFmpeg 7.1
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz -o ffmpeg-7.1.tar.xz
+          KRKRNS_SRC="$PWD/engine" FFMPEG_PKG="$PWD/ffmpeg-7.1.tar.xz" bash batch/tools/wsl/l2_ffmpeg.sh
+          test -s "$K2WS/out/ffmpeg_switch/lib/libavcodec.a"
+
+      - name: 编译实机版并检查 NRO
+        run: |
+          set -euo pipefail
+          bash batch/tools/build_nro_wsl.sh --no-patch
+          cd batch/dist
+          python3 - <<'PY'
+          from pathlib import Path
+          data = Path('krkrsdl2.nro').read_bytes()
+          size = int.from_bytes(data[24:28], 'little')
+          if data[16:20] != b'NRO0' or size < 128 or data[size:size+4] != b'ASET':
+              raise SystemExit('NRO 文件头或附加资源头异常')
+          PY
+          sha256sum krkrsdl2.nro | tee SHA256SUMS
+
+      - name: 保存引擎和校验值
+        uses: actions/upload-artifact@v4
+        with:
+          name: KRKR-Switch-${{ github.run_number }}
+          path: |
+            batch/dist/krkrsdl2.nro
+            batch/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
