@@ -68,7 +68,37 @@ jobs:
           if lines[188].strip() != entry:
               raise SystemExit('第 189 行与预期不符，停止修改')
           del lines[188]
-          path.write_bytes(b''.join(lines))
+          root = path.parent
+          native = Path('../emote-native/replacement/emoteplayer')
+          for ext in ('h', 'cpp'):
+              if not (root / native / f'src/host/emote_lifecycle.{ext}').is_file():
+                  raise SystemExit(f'缺少原生 E-mote 生命周期文件：{ext}')
+          cmake = b''.join(lines).decode('utf-8')
+          start = cmake.index('src/plugins/emoteplayer/BinaryAccessor.cpp')
+          end = cmake.index('src/core/sound/sdl2/VorbisWaveDecoder.cpp', start)
+          cmake = cmake[:start] + cmake[end:]
+          start = cmake.index('option(KRKRNS_EMOTE_RESIDENT_READBACK')
+          end = cmake.index('\n', start)
+          cmake = cmake[:start] + cmake[end:]
+          start = cmake.index('if(NINTENDO_SWITCH AND KRKRNS_EMOTE_RESIDENT_READBACK)')
+          end = cmake.index('endif()', start) + len('endif()')
+          cmake = cmake[:start] + cmake[end:]
+          anchor = '# KRKR-ns patch: pkg_check_modules'
+          if cmake.count('\nsrc/plugins/emoteplayer\n') != 1:
+              raise SystemExit('旧播放器包含路径与预期不符')
+          cmake = cmake.replace('\nsrc/plugins/emoteplayer\n', '\n../emote-native/replacement/emoteplayer/include\n../emote-native/replacement/emoteplayer/src\n')
+          pos = cmake.index(anchor)
+          cmake = cmake[:pos] + '''file(GLOB_RECURSE KRKRNS_NATIVE_EMOTE_SRC CONFIGURE_DEPENDS
+              ${CMAKE_CURRENT_SOURCE_DIR}/../emote-native/replacement/emoteplayer/src/format/*.cpp
+              ${CMAKE_CURRENT_SOURCE_DIR}/../emote-native/replacement/emoteplayer/src/core/*.cpp
+              ${CMAKE_CURRENT_SOURCE_DIR}/../emote-native/replacement/emoteplayer/src/gpu/*.cpp
+              ${CMAKE_CURRENT_SOURCE_DIR}/../emote-native/replacement/emoteplayer/src/host/*.cpp)
+          set_property(SOURCE ${KRKRNS_NATIVE_EMOTE_SRC} APPEND PROPERTY COMPILE_DEFINITIONS EMOTEPLAYER_HAVE_ZLIB=1)
+          list(APPEND KRKRSDL2COMMON_SRC ${KRKRNS_NATIVE_EMOTE_SRC})
+          list(APPEND KRKRSDL2_DEFINITIONS KRKRNS_EMOTE_ENGINE_HOST=1)
+          list(APPEND KRKRSDL2_LIBS GLESv2)
+          ''' + cmake[pos:]
+          path.write_text(cmake, encoding='utf-8')
           PY
           echo "K2WS=$PWD/krkr-build" >> "$GITHUB_ENV"
           echo "KRKRNS_DIR=$PWD/krkr-build" >> "$GITHUB_ENV"
