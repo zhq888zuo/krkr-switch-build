@@ -29,8 +29,25 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl build-essential cmake ninja-build pkg-config python3 patch xz-utils file git rsync
-          dkp-pacman -Syu --noconfirm --needed switch-dev switch-sdl2 switch-libpng switch-libwebp switch-libvorbis switch-libogg
-          dkp-pacman -Q
+          required=(devkitA64 libnx switch-tools switch-sdl2 switch-libpng switch-libwebp switch-libvorbis switch-libogg)
+          missing=()
+          for pkg in "${required[@]}"; do
+            if ! dkp-pacman -Q "$pkg"; then
+              missing+=("$pkg")
+            fi
+          done
+          if ((${#missing[@]})); then
+            echo "容器缺少：${missing[*]}"
+            if ! dkp-pacman -S --needed --noconfirm "${missing[@]}"; then
+              echo '本地索引安装失败，尝试刷新 devkitPro 索引后安装。'
+              if ! dkp-pacman -Sy --needed --noconfirm "${missing[@]}"; then
+                echo "::error::安装失败，请检查上方软件源错误。所需补装包：${missing[*]}"
+                exit 1
+              fi
+            fi
+          else
+            echo 'Switch 依赖已齐全，跳过 devkitPro 联网更新。'
+          fi
           test -s "$DEVKITPRO/cmake/Switch.cmake"
 
       - name: 下载固定版本并叠加批量版源码
